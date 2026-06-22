@@ -1,0 +1,30 @@
+{
+  "primary_failure_category": "MISSING_RUNTIME",
+  "root_cause": "The test step attempted to run `pytest` but the Python test runner was not installed in the job environment, resulting in a \"command not found\" error.",
+  "failing_command": "/home/runner/work/_temp/4762ef4e-39ef-409f-942f-14add5e34bab.sh: line 1: pytest: command not found",
+  "exception_message": "command not found: pytest",
+  "stack_trace_summary": null,
+  "contributing_factors": [
+    "No step in the workflow installs the project dependencies or pytest before running tests",
+    "The job relies on a pre‑installed pytest which is not present on the default ubuntu-latest runner"
+  ],
+  "affected_files": [
+    ".github/workflows/python-app.yml"
+  ],
+  "is_configuration_issue": true,
+  "remediation_hints": [
+    "Add a step to install the required Python packages, e.g., `pip install -r requirements.txt` before the test step.",
+    "Include `pytest` in the project's `requirements.txt` or install it explicitly with `pip install pytest`.",
+    "Ensure the Python version is set up using `actions/setup-python` before installing dependencies."
+  ],
+  "confidence_score": 0.95,
+  "failure_category_reasoning": "Exit code 127 and the \"command not found: pytest\" message indicate a missing runtime executable, which matches the MISSING_RUNTIME category.",
+  "all_detected_issues": [
+    {
+      "category": "GENERAL_ERROR",
+      "message": "GitHub Actions error: Process completed with exit code 127.",
+      "raw_match": "##[error]Process completed with exit code 127.",
+      "position": 99
+    }
+  ]
+}

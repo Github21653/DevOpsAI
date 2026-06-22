@@ -1,0 +1,23 @@
+{
+  "workflow_run_id": 25907546253,
+  "workflow_name": "CI – Broken (remediation test)",
+  "workflow_file": ".github/workflows/python-app.yml",
+  "failed_job": "test",
+  "failed_step": "Run tests",
+  "error_type": "PROCESS_FAILURE",
+  "raw_error": "/home/runner/work/_temp/4762ef4e-39ef-409f-942f-14add5e34bab.sh: line 1: pytest: command not found\n##[error]Process completed with exit code 127.",
+  "stack_trace": null,
+  "exit_code": 127,
+  "runner_os": "ubuntu-latest",
+  "triggered_by": "push",
+  "branch": "main",
+  "commit_sha": "0bfcd81e7955492195fb8994be49f49b5bd404ca",
+  "actor": "sahilDarge",
+  "html_url": "https://github.com/dSahilP/crew-repo/actions/runs/25907546253",
+  "log_excerpt": "/home/runner/work/_temp/4762ef4e-39ef-409f-942f-14add5e34bab.sh: line 1: pytest: command not found\n##[error]Process completed with exit code 127.",
+  "ga_error_annotations": [
+    "Process completed with exit code 127."
+  ],
+  "total_failed_jobs": 1,
+  "repo": "dSahilP/crew-repo"
+}

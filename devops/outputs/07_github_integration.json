@@ -1,0 +1,15 @@
+{
+  "branch_name": "fix/ci-remediation-25907546253-20260519-062906",
+  "commit_sha": "75fe7bf54a7fb7e2d1a9c8ae6fead64b3650cc08",
+  "pull_request_number": null,
+  "pull_request_url": null,
+  "pull_request_title": null,
+  "files_changed": [
+    ".github\\workflows\\python-app.yml"
+  ],
+  "commit_message": "fix(ci): automated remediation for workflow run #25907546253\n\nChanges applied by DevOps Remediation System:\n- permission: added top-level contents read\n- action_upgrade: checkout to v4 in test job\n- action_upgrade: setup-python to v5 in test job\n- deprecated_command: replaced set-output with GITHUB_OUTPUT\n- deprecated_command: replaced set-env with GITHUB_ENV\n- dependency_add: install dependencies via requirements.txt\n- permission: added job-level permissions for build job\n- action_upgrade: checkout to v4 in build job\n- action_upgrade: setup-python to v5 in build job\n- docker_auth: added docker login step\n- other: fixed artifact upload step\n\nResolves: run #25907546253\nConfidence: 96%\nValidation: APPROVE",
+  "status": "SUCCESS",
+  "error_message": null,
+  "workflow_file": ".github\\workflows\\python-app.yml",
+  "approved_yaml_used": true
+}

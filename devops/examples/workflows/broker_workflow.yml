@@ -1,0 +1,109 @@
+name: CI Pipeline (Broken)
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    # ❌ Issue 1: ubuntu-18.04 is removed from GitHub-hosted runners
+    runs-on: ubuntu-18.04
+
+    steps:
+      # ❌ Issue 2: actions/checkout@v2 is deprecated (uses EOL Node.js 12)
+      - name: Checkout code
+        uses: actions/checkout@v2
+
+      # ❌ Issue 3: actions/setup-python@v2 is deprecated
+      - name: Set up Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: "3.9"
+
+      # ❌ Issue 4: actions/cache@v2 is deprecated
+      - name: Cache pip packages
+        uses: actions/cache@v2
+        with:
+          path: ~/.cache/pip
+          # ❌ Issue 5: hashFiles expression has wrong path
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # ❌ Issue 6: pytest is not installed, causes ModuleNotFoundError
+          pip install -r requirements.txt
+
+      - name: Run linting
+        run: |
+          # ❌ Issue 7: flake8 not installed
+          flake8 src/ --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Run tests
+        run: |
+          pytest tests/ -v
+          # ❌ Issue 8: deprecated set-output command
+          echo "::set-output name=test_result::passed"
+
+      # ❌ Issue 9: deprecated set-env command
+      - name: Set environment
+        run: |
+          echo "::set-env name=BUILD_VERSION::1.0.0"
+
+  build:
+    needs: test
+    # ❌ Issue 10: windows-2016 runner no longer exists
+    runs-on: windows-2016
+
+    steps:
+      - uses: actions/checkout@v2
+
+      # ❌ Issue 11: actions/setup-node@v1 is severely outdated
+      - name: Setup Node.js
+        uses: actions/setup-node@v1
+        with:
+          node-version: "14"
+
+      - name: Install and build
+        run: |
+          npm install
+          npm run build
+
+      - name: Upload artifact
+        # ❌ Issue 12: actions/upload-artifact@v2 is deprecated
+        uses: actions/upload-artifact@v2
+        with:
+          name: build-output
+          path: dist/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # ❌ Issue 13: No permissions block – GITHUB_TOKEN will have write-all default
+    steps:
+      - uses: actions/checkout@v2
+
+      # ❌ Issue 14: aws-actions/configure-aws-credentials@v1 is deprecated
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Deploy to S3
+        run: |
+          aws s3 sync dist/ s3://my-bucket/
+          # ❌ Issue 15: deprecated add-path command
+          echo "::add-path::/usr/local/custom-tools/bin"
+
+      - name: Notify Slack
+        # ❌ Issue 16: Missing secret reference validation
+        run: |
+          curl -X POST ${{ secrets.SLACK_WEBHOOK_URL }} \
+            -H 'Content-type: application/json' \
+            --data '{"text":"Deployment complete!"}'

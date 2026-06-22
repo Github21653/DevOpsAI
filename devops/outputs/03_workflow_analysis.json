@@ -1,0 +1,88 @@
+{
+  "workflow_file": ".github/workflows/python-app.yml",
+  "workflow_content": "name: CI – Broken (remediation test)\n\non:\n  push:\n    branches: [ \"main\" ]\n  pull_request:\n    branches: [ \"main\" ]\n  workflow_dispatch:\n\njobs:\n  # ── Job 1: Test (will fail on step 5) ────────────────────────────────────────────────────────────────────────────────────────\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n    steps:\n      - name: Checkout code\n        uses: actions/checkout@v4\n\n      - name: Set up Python 3.9\n        uses: actions/setup-python@v5\n        with:\n          python-version: \"3.9\"\n\n      - name: Cache pip\n        uses: actions/cache@v4\n        with:\n          path: ~/.cache/pip\n          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}\n          restore-keys: ${{ runner.os }}-pip-\n\n      - name: Install dependencies\n        run: |\n          python -m pip install --upgrade pip\n          pip install flask requests\n\n      - name: Run tests\n        # ← THIS STEP FAILS: pytest not installed\n        run: |\n          pytest tests/ -v\n\n      # Issue 5: deprecated set-output (runs only if tests pass — never reached)\n      - name: Set build version\n        run: |\n          echo \"version=1.0.0\" >> $GITHUB_OUTPUT\n          echo \"::set-output name=sha::${{ github.sha }}\"\n\n      # Issue 6: deprecated set-env\n      - name: Export env var\n        run: |\n          echo \"::set-env name=BUILD_STATUS::success\"\n\n  # ────────────────────────────────────────────────────────────────────────────────────────────────────────\n  # ── Job 2: Build (depends on test — also fails)\n  build:\n    needs: test\n    runs-on: ubuntu-latest\n\n    steps:\n      - uses: actions/checkout@v2\n\n      - name: Set up Python\n        uses: actions/setup-python@v2\n        with:\n          python-version: \"3.9\"\n\n      - name: Build package\n        run: |\n          pip install build\n          python -m build\n\n      #   ---  ---  ---  ---  ---  ---  ---  ---\n      #   Issue   ---  ---  ---  ---\n      #  ---  ---  ---  ---\n      # Issue 10  ---  ---  ---  ---\n      - name: Upload   ---  ---  ---  ---  ---  ---\n        uses:  ---  ---  ---  ---  ---\n        with:\n          name:  ---  ---\n          path: dist/\n",
+  "issues": [
+    {
+      "line_number": 59,
+      "severity": "HIGH",
+      "issue_type": "deprecated_action",
+      "description": "Checkout action uses deprecated v2 version.",
+      "current_value": "actions/checkout@v2",
+      "recommended_fix": "actions/checkout@v4"
+    },
+    {
+      "line_number": 62,
+      "severity": "HIGH",
+      "issue_type": "deprecated_action",
+      "description": "setup-python action uses deprecated v2 version.",
+      "current_value": "actions/setup-python@v2",
+      "recommended_fix": "actions/setup-python@v5"
+    },
+    {
+      "line_number": 45,
+      "severity": "HIGH",
+      "issue_type": "deprecated_command",
+      "description": "set-output command is deprecated.",
+      "current_value": "echo \"::set-output name=sha::${{ github.sha }}\"",
+      "recommended_fix": "echo \"sha=${{ github.sha }}\" >> $GITHUB_OUTPUT"
+    },
+    {
+      "line_number": 50,
+      "severity": "HIGH",
+      "issue_type": "deprecated_command",
+      "description": "set-env command is deprecated.",
+      "current_value": "echo \"::set-env name=BUILD_STATUS::success\"",
+      "recommended_fix": "echo \"BUILD_STATUS=success\" >> $GITHUB_ENV"
+    },
+    {
+      "line_number": 76,
+      "severity": "CRITICAL",
+      "issue_type": "schema_error",
+      "description": "YAML parse error in build job upload step; malformed 'uses' and 'with' entries.",
+      "current_value": "uses:  ---  ---  ---  ---  ---\n        with:\n          name:  ---  ---\n          path: dist/",
+      "recommended_fix": "Replace placeholder lines with a valid action, e.g.,\n      - name: Upload build artifact\n        uses: actions/upload-artifact@v4\n        with:\n          name: dist-package\n          path: dist/"
+    },
+    {
+      "line_number": null,
+      "severity": "CRITICAL",
+      "issue_type": "missing_runtime",
+      "description": "Test step runs pytest but no step installs pytest or project dependencies.",
+      "current_value": "run: |\n          pytest tests/ -v",
+      "recommended_fix": "Add a step before running tests to install dependencies, e.g.,\n      - name: Install test dependencies\n        run: |\n          python -m pip install --upgrade pip\n          pip install -r requirements.txt"
+    }
+  ],
+  "deprecated_actions": [
+    {
+      "line": 59,
+      "current": "actions/checkout@v2",
+      "replacement": "actions/checkout@v4",
+      "reason": "v2 is deprecated, v4 uses Node.js 20 LTS"
+    },
+    {
+      "line": 62,
+      "current": "actions/setup-python@v2",
+      "replacement": "actions/setup-python@v5",
+      "reason": "v2 uses Node.js 12 which is EOL"
+    }
+  ],
+  "deprecated_commands": [
+    {
+      "line": 45,
+      "current": "echo \"::set-output name=sha::${{ github.sha }}\"",
+      "description": "set-output command is deprecated"
+    },
+    {
+      "line": 50,
+      "current": "echo \"::set-env name=BUILD_STATUS::success\"",
+      "description": "set-env command is deprecated"
+    }
+  ],
+  "missing_permissions": [],
+  "invalid_expressions": [],
+  "invalid_runners": [],
+  "matrix_issues": [],
+  "total_issues": 6,
+  "critical_issue_count": 2,
+  "remediation_strategy": "Update the workflow to install Python test dependencies before the test step, ensuring pytest is available. Replace all deprecated actions with their latest versions (checkout@v4, setup-python@v5) and rewrite deprecated set-output and set-env commands to use $GITHUB_OUTPUT and $GITHUB_ENV. Fix the malformed upload artifact step in the build job by providing a valid actions/upload-artifact@v4 usage with correct 'name' and 'path' fields. After these changes, re‑run the workflow to verify that the test and build jobs complete successfully.",
+  "overall_severity": "CRITICAL"
+}

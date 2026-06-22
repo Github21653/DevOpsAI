@@ -1,0 +1,346 @@
+research_task:
+  description: >
+    Conduct a thorough research about {topic}
+    Make sure you find any interesting and relevant information given
+    the current year is {current_year}.
+  expected_output: >
+    A list with 10 bullet points of the most relevant information about {topic}
+  agent: researcher
+
+reporting_task:
+  description: >
+    Review the context you got and expand each topic into a full section for a report.
+    Make sure the report is detailed and contains any and all relevant information.
+  expected_output: >
+    A fully fledged report with the main topics, each with a full section of information.
+    Formatted as markdown without '```'
+  agent: reporting_analyst
+
+detect_pipeline_failure_task:
+  description: >
+    Investigate the GitHub Actions pipeline failure for repository {repo} with
+    workflow run ID {run_id}.
+
+    Your task is to:
+    1. Fetch the complete workflow run details including status, conclusion, and metadata
+    2. Retrieve logs for all failed jobs and steps
+    3. Extract stack traces, error messages, and exit codes
+    4. Identify the specific failing step name, job name, and workflow file
+    5. Capture timing information and runner details
+    6. Collect environment information (OS, runner version, tool versions)
+
+    Return a structured JSON report containing:
+    - workflow_run_id: the run ID
+    - workflow_file: path to the workflow YAML file
+    - failed_job: name of the failed job
+    - failed_step: name of the failed step
+    - error_type: categorized error type
+    - raw_error: the raw error message
+    - stack_trace: full stack trace if available
+    - exit_code: process exit code
+    - runner_os: operating system of the runner
+    - triggered_by: what triggered the workflow (push, PR, schedule, manual)
+    - branch: the branch the workflow ran on
+    - commit_sha: the commit SHA
+
+    Be precise and extract ALL available failure information.
+  expected_output: >
+    A comprehensive structured JSON failure context report containing the workflow
+    run ID, failed job and step names, error type classification, raw error messages,
+    stack traces, exit codes, runner information, and all execution metadata needed
+    for root cause analysis.
+  agent: pipeline_failure_detection_agent
+
+analyze_logs_task:
+  description: >
+    Perform deep root cause analysis on the CI/CD execution logs extracted from
+    repository {repo} workflow run {run_id}.
+
+    Analyze the failure context from the detection phase and:
+    1. Parse the complete log output line by line
+    2. Identify the exact command or action that failed
+    3. Extract the full exception trace with file paths and line numbers
+    4. Classify the failure into one of these categories:
+       - YAML_SYNTAX_ERROR: Invalid YAML in workflow file
+       - MISSING_SECRET: Required secret not configured
+       - DEPENDENCY_FAILURE: Package or module not found/installable
+       - INVALID_ACTION: Action version doesn't exist or is removed
+       - DEPRECATED_SYNTAX: Using deprecated GitHub Actions syntax
+       - VERSION_INCOMPATIBILITY: Tool/runtime version mismatch
+       - PERMISSION_DENIED: Insufficient permissions for operation
+       - CLOUD_AUTH_FAILURE: AWS/GCP/Azure authentication failure
+       - DOCKER_BUILD_FAILURE: Docker build or push failure
+       - UNIT_TEST_FAILURE: Tests are failing
+       - MISSING_RUNTIME: Required runtime not installed
+       - NETWORK_FAILURE: Network timeout or connectivity issue
+       - CACHE_FAILURE: Cache restore or save failure
+       - ENVIRONMENT_MISMATCH: Environment variable missing or wrong value
+       - UNKNOWN: Cannot classify
+    5. Determine the root cause in 1-2 sentences
+    6. Identify ALL contributing factors
+    7. Determine if this is a configuration issue vs code issue
+
+    Cross-reference the failure with common GitHub Actions failure patterns.
+  expected_output: >
+    A structured Root Cause Analysis (RCA) report in JSON format containing:
+    failure_category, root_cause description, failing_command, exception_message,
+    contributing_factors list, affected_files list, is_configuration_issue boolean,
+    remediation_hints list, and confidence_score (0.0-1.0).
+  agent: log_analysis_agent
+
+analyze_workflow_task:
+  description: >
+    Analyze the GitHub Actions workflow YAML files from repository {repo} and
+    correlate them with the identified failure from the log analysis phase.
+
+    Your analysis must:
+    1. Parse all .github/workflows/*.yml files in the repository
+    2. Focus on the specific workflow file identified in the failure context
+    3. Detect deprecated actions (e.g., actions/checkout@v1, actions/setup-python@v2)
+    4. Identify invalid or unavailable runner labels
+    5. Find missing required permissions blocks
+    6. Detect invalid GitHub Actions expression syntax (${{ }})
+    7. Identify problematic cache configurations
+    8. Find environment variable references that don't exist in secrets
+    9. Detect matrix configuration issues
+    10. Identify missing or incorrect dependency setup steps
+    11. Find steps that could cause the specific failure identified in logs
+    12. Check for missing needs: dependencies between jobs
+    13. Identify timeout settings that may be insufficient
+    14. Find steps missing error handling
+
+    Map each identified issue to the specific line in the YAML file.
+  expected_output: >
+    A detailed YAML analysis report in JSON format containing: workflow_file path,
+    issues list (each with line_number, severity, issue_type, description, current_value,
+    recommended_fix), deprecated_actions list, missing_permissions list, invalid_expressions
+    list, remediation_strategy description, and overall_severity rating.
+  agent: workflow_analyzer_agent
+
+generate_fix_task:
+  description: >
+    Generate production-safe automated fixes for the GitHub Actions workflow in
+    repository {repo} based on the root cause analysis and workflow analysis reports.
+
+    Your fix generation must:
+    1. Load and parse the original workflow YAML file
+    2. Apply fixes for EVERY identified issue:
+       - Upgrade deprecated actions to latest stable versions:
+         * actions/checkout@v2 → actions/checkout@v4
+         * actions/setup-python@v2 → actions/setup-python@v5
+         * actions/setup-node@v2 → actions/setup-node@v4
+         * actions/cache@v2 → actions/cache@v4
+         * actions/upload-artifact@v2 → actions/upload-artifact@v4
+       - Replace deprecated set-output with GITHUB_OUTPUT:
+         * echo "::set-output name=VAR::VALUE" → echo "VAR=VALUE" >> $GITHUB_OUTPUT
+       - Replace deprecated set-env:
+         * echo "::set-env name=VAR::VALUE" → echo "VAR=VALUE" >> $GITHUB_ENV
+       - Add missing permissions blocks
+       - Fix invalid runner labels
+       - Add retry logic for flaky steps using retry-action or bash loops
+       - Add missing setup steps (pip install, npm install, etc.)
+       - Fix cache key expressions
+       - Add missing secrets references with proper fallback handling
+       - Fix Docker authentication steps
+       - Correct matrix configuration syntax
+       - Add timeout-minutes to long-running steps
+       - Fix shell script syntax errors
+       - Add missing working-directory specifications
+       - Fix environment variable references
+    3. Preserve ALL original workflow intent and logic
+    4. Add inline comments explaining each fix
+    5. Generate a unified diff patch of all changes
+    6. Provide a human-readable explanation of every change made
+
+    Ensure the fixed workflow is complete, valid, and production-ready.
+  expected_output: >
+    A comprehensive fix report in JSON format containing: original_yaml (string),
+    fixed_yaml (string), unified_diff (string), changes_made list (each with
+    line_number, change_type, original, fixed, reason), remediation_explanation
+    (markdown string), fix_confidence_score (0.0-1.0), and warnings list for any
+    issues that require manual intervention.
+  agent: fix_generator_agent
+
+detect_prerequisites_task:
+  description: >
+    Detect and document all prerequisites, secrets, credentials, and configuration
+    requirements for the GitHub Actions workflows in repository {repo}.
+
+    Your analysis must identify:
+    1. Required GitHub Secrets:
+       - Enumerate ALL ${{ secrets.XXX }} references in workflows
+       - Identify which are for cloud providers (AWS_ACCESS_KEY_ID, etc.)
+       - Which are for Docker registries (DOCKER_USERNAME, DOCKERHUB_TOKEN)
+       - Which are for deployment targets (HEROKU_API_KEY, etc.)
+       - Which are custom application secrets
+    2. Required runtime versions:
+       - Python version (from setup-python or .python-version)
+       - Node.js version (from setup-node or .nvmrc)
+       - Java version (from setup-java)
+       - Go version (from setup-go)
+       - Ruby version (from setup-ruby)
+    3. Required build tools and their versions
+    4. Docker and container requirements:
+       - Base images needed
+       - Docker Hub or registry authentication
+       - Docker Compose requirements
+    5. Cloud provider requirements:
+       - AWS: IAM permissions needed, regions, service accounts
+       - GCP: Service account roles, project IDs
+       - Azure: Subscription IDs, service principals
+    6. External service dependencies:
+       - Databases, message queues
+       - Third-party APIs
+    7. Repository settings required:
+       - Branch protection rules
+       - Environment configurations
+       - Deployment environments
+
+    Generate a comprehensive, copy-paste-ready setup guide.
+  expected_output: >
+    A detailed Markdown prerequisite guide containing sections for: GitHub Secrets
+    Configuration (with exact secret names and value formats), Runtime Requirements
+    (with version specifications), Cloud Provider Setup (with step-by-step IAM/role
+    configuration), Docker Configuration, External Services, Repository Settings,
+    and a Quick Start Checklist. The guide must be immediately actionable.
+  agent: prerequisite_detection_agent
+
+validate_fix_task:
+  description: >
+    Perform comprehensive validation of the generated workflow fix for repository
+    {repo} to ensure it is correct, complete, and production-ready.
+
+    Your validation must:
+    1. YAML Syntax Validation:
+       - Parse the fixed YAML with strict mode
+       - Check for duplicate keys
+       - Validate indentation consistency
+       - Check for invalid characters
+    2. GitHub Actions Schema Validation:
+       - Validate top-level keys (name, on, env, jobs)
+       - Validate job structure (runs-on, steps, needs, if)
+       - Validate step structure (uses, run, with, env, id, name)
+       - Validate trigger events and their configurations
+    3. Expression Syntax Validation:
+       - Check all ${{ }} expressions for valid syntax
+       - Verify context references (github, env, secrets, needs, steps)
+       - Check function calls (contains, startsWith, toJson, etc.)
+    4. Action Version Validation:
+       - Verify upgraded action versions exist
+       - Check for known deprecated/removed action versions
+       - Validate action input parameters against known schemas
+    5. Permission Validation:
+       - Check permissions are appropriately scoped
+       - Verify required permissions are present
+       - Flag overly permissive settings
+    6. Security Validation:
+       - Detect any hardcoded secrets or credentials
+       - Check for script injection vulnerabilities
+       - Verify secrets are properly referenced (not echoed)
+    7. Logic Validation:
+       - Verify job dependency chains are acyclic
+       - Check that matrix configurations are valid
+       - Validate environment names reference existing environments
+
+    Calculate a confidence score based on validation results.
+  expected_output: >
+    A validation report in JSON format containing: is_valid boolean,
+    confidence_score (0.0-1.0), yaml_validation (status, errors list),
+    schema_validation (status, errors list), expression_validation (status,
+    errors list), action_validation (status, errors list), security_findings
+    (severity, description list), logic_validation (status, errors list),
+    and overall_recommendation (APPROVE/REVIEW_REQUIRED/REJECT) with reasoning.
+  agent: validation_agent
+
+integrate_github_task:
+  description: >
+    Perform all GitHub integration operations for repository {repo} to deliver
+    the remediation as a pull request.
+
+    Your integration must:
+    1. Clone or update the repository locally
+    2. Identify the correct workflow file path
+    3. Create a new remediation branch named:
+       fix/ci-remediation-{run_id}-{{timestamp}}
+    4. Apply the fixed YAML content to the workflow file
+    5. Stage and commit the changes with a detailed commit message:
+       "fix(ci): automated remediation for workflow run #{run_id}
+       
+       - [list each specific change made]
+       
+       Fixes detected by DevOps Remediation System"
+    6. Push the branch to the remote repository
+    7. Create a pull request with:
+       - Title: "🔧 CI Fix: [brief description] - Run #{run_id}"
+       - Body: Full markdown description including:
+         * Problem Summary
+         * Root Cause Analysis
+         * Changes Made (with before/after for each change)
+         * Validation Results
+         * Prerequisites Required
+         * Testing Recommendations
+       - Labels: "automated-fix", "ci-cd", "devops-remediation"
+       - Request reviews from CODEOWNERS if present
+    8. Return the pull request URL and number
+
+    Handle authentication errors gracefully and provide clear error messages.
+  expected_output: >
+    A GitHub integration report in JSON format containing: branch_name (string),
+    commit_sha (string), pull_request_number (int), pull_request_url (string),
+    pull_request_title (string), files_changed list, commit_message (string),
+    and status (SUCCESS/PARTIAL/FAILED) with any error messages.
+  agent: github_integration_agent
+
+orchestrate_remediation_task:
+  description: >
+    Orchestrate the complete CI/CD remediation lifecycle for repository {repo}
+    workflow run {run_id} and generate the final comprehensive remediation report.
+
+    As the orchestrator, you must:
+    1. Collect ALL outputs from every specialist agent
+    2. Validate that the remediation pipeline completed successfully
+    3. Identify any gaps or issues in the remediation
+    4. Generate a comprehensive final remediation report that includes:
+
+    EXECUTIVE SUMMARY:
+    - Repository and workflow details
+    - Failure description in plain English
+    - Actions taken
+    - Outcome
+
+    TECHNICAL DETAILS:
+    - Complete Root Cause Analysis
+    - All workflow issues found
+    - Every fix applied with reasoning
+    - Validation results and confidence score
+    - Security findings
+
+    DELIVERABLES:
+    - Link to created pull request
+    - Fixed workflow YAML
+    - Unified diff patch
+    - Prerequisites guide
+
+    RECOMMENDATIONS:
+    - Additional improvements beyond the immediate fix
+    - Preventive measures for similar failures
+    - CI/CD best practices to adopt
+    - Monitoring and alerting recommendations
+
+    REMEDIATION METRICS:
+    - Time to detect
+    - Time to analyze
+    - Time to fix
+    - Confidence score
+    - Issues fixed count
+    - Issues requiring manual intervention
+
+    Format the final report as a rich Markdown document suitable for
+    sharing with engineering teams and management.
+  expected_output: >
+    A comprehensive final remediation report in Markdown format containing:
+    Executive Summary, Technical Analysis, Complete Workflow Fix Details,
+    Validation Report, Security Assessment, Prerequisites Guide, Pull Request
+    Details, Recommendations for Prevention, and Remediation Metrics Dashboard.
+    This report should be complete, professional, and immediately actionable.
+  agent: orchestrator_agent

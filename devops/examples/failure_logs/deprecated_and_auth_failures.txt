@@ -1,0 +1,65 @@
+================================================================================
+LOG FILE: 1_build/3_Set_output.txt  — DEPRECATED COMMAND
+================================================================================
+2024-01-15T11:05:01.001Z ##[group]Run echo "::set-output name=version::1.2.3"
+2024-01-15T11:05:01.234Z Warning: The `set-output` command is deprecated and will be disabled soon.
+2024-01-15T11:05:01.456Z Please upgrade to using Environment Files.
+2024-01-15T11:05:01.789Z For more information see:
+2024-01-15T11:05:02.012Z https://github.blog/changelog/2022-10-11-github-actions-deprecating-save-state-and-set-output-commands/
+2024-01-15T11:05:02.234Z ##[endgroup]
+
+================================================================================
+LOG FILE: 2_deploy/1_Configure_AWS_credentials.txt  — AUTH FAILURE
+================================================================================
+2024-01-15T11:10:00.001Z ##[group]Run aws-actions/configure-aws-credentials@v1
+2024-01-15T11:10:00.234Z Assuming role with user credentials
+2024-01-15T11:10:00.456Z ##[error]Unable to locate credentials.
+2024-01-15T11:10:00.789Z You can configure credentials by running "aws configure".
+2024-01-15T11:10:01.012Z ##[error]Process completed with exit code 1.
+2024-01-15T11:10:01.234Z
+2024-01-15T11:10:01.456Z Error: Credentials could not be loaded, please check your action inputs:
+2024-01-15T11:10:01.678Z   Error: Unable to locate credentials
+2024-01-15T11:10:01.890Z ##[endgroup]
+
+================================================================================
+LOG FILE: 2_deploy/2_Push_Docker_image.txt  — DOCKER AUTH FAILURE
+================================================================================
+2024-01-15T11:15:00.001Z ##[group]Run docker push myorg/myapp:latest
+2024-01-15T11:15:00.234Z The push refers to repository [docker.io/myorg/myapp]
+2024-01-15T11:15:00.456Z unauthorized: authentication required
+2024-01-15T11:15:00.789Z Error response from daemon: pull access denied for myorg/myapp,
+2024-01-15T11:15:01.012Z repository does not exist or may require 'docker login':
+2024-01-15T11:15:01.234Z denied: requested access to the resource is denied
+2024-01-15T11:15:01.456Z ##[error]Process completed with exit code 1.
+2024-01-15T11:15:01.678Z ##[endgroup]
+
+================================================================================
+LOG FILE: 3_release/1_Publish.txt  — MISSING SECRET
+================================================================================
+2024-01-15T11:20:00.001Z ##[group]Run actions/create-release@v1
+2024-01-15T11:20:00.234Z ##[error]Error: Input required and not supplied: token
+2024-01-15T11:20:00.456Z ##[error]Process completed with exit code 1.
+2024-01-15T11:20:00.789Z ##[endgroup]
+
+================================================================================
+LOG FILE: 4_integration/1_Run_integration_tests.txt  — TEST FAILURE
+================================================================================
+2024-01-15T11:25:00.001Z ##[group]Run pytest tests/integration/ -v
+2024-01-15T11:25:01.234Z FAILED tests/integration/test_api.py::TestAPI::test_health_check - AssertionError
+2024-01-15T11:25:01.456Z FAILED tests/integration/test_api.py::TestAPI::test_create_user - AssertionError
+2024-01-15T11:25:01.678Z
+2024-01-15T11:25:01.890Z ================================ FAILURES =================================
+2024-01-15T11:25:02.012Z _________________________ TestAPI.test_health_check ________________________
+2024-01-15T11:25:02.234Z
+2024-01-15T11:25:02.456Z self = <tests.integration.test_api.TestAPI object at 0x7f2a1b3c4d50>
+2024-01-15T11:25:02.678Z
+2024-01-15T11:25:02.890Z     def test_health_check(self):
+2024-01-15T11:25:03.012Z         response = self.client.get('/health')
+2024-01-15T11:25:03.234Z >       assert response.status_code == 200
+2024-01-15T11:25:03.456Z E       AssertionError: assert 500 == 200
+2024-01-15T11:25:03.678Z E        +  where 500 = <Response [500]>.status_code
+2024-01-15T11:25:03.890Z
+2024-01-15T11:25:04.012Z tests/integration/test_api.py:23: AssertionError
+2024-01-15T11:25:04.234Z ========================= 2 failed, 8 passed in 12.34s ========================
+2024-01-15T11:25:04.456Z ##[error]Process completed with exit code 1.
+2024-01-15T11:25:04.678Z ##[endgroup]

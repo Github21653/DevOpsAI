@@ -1,0 +1,1062 @@
+# -----------------------------------------------------------------------------
+# Task 1 — Detect Pipeline Failure
+# Agent:  pipeline_failure_detection_agent
+# Output: outputs/01_failure_context.json
+# -----------------------------------------------------------------------------
+detect_pipeline_failure_task:
+  description: >
+    Investigate the failing GitHub Actions pipeline for repository {repo},
+    workflow run ID {run_id}.
+
+    Execute these steps in order — do NOT skip any:
+
+    STEP 1 — Fetch run metadata
+      Call fetch_workflow_run with repo={repo} and run_id={run_id}.
+      Extract: status, conclusion, workflow_name, workflow path (workflow_file),
+      branch, commit_sha, actor, trigger event (triggered_by), html_url,
+      and the full list of jobs with their step-level conclusions.
+      Identify which job(s) failed and which specific step(s) caused the failure.
+
+    STEP 2 — Download execution logs
+      Call fetch_workflow_logs with repo={repo} and run_id={run_id}.
+      This downloads the full log archive. Use the combined_log field.
+      If logs are expired (GitHub deletes after 90 days), set log_excerpt to
+      "LOGS_EXPIRED" and continue with whatever metadata is available.
+
+    STEP 3 — Parse for failure patterns
+      Call parse_ci_logs on the combined_log string.
+      Set failure_context = the raw_error string if you already have it.
+      This returns primary_failure_category, all_detected_issues, error_lines,
+      and exit_codes_found.
+
+    STEP 4 — Extract stack traces
+      Call extract_stack_trace on the combined_log string.
+      This extracts Python/JS/Java/Go tracebacks and ##[error] annotations.
+
+    STEP 5 — Synthesise the failure context
+      Determine:
+        • The exact failed job name (failed_job)
+        • The exact failed step name (failed_step)
+        • The workflow YAML file path — this is CRITICAL; it must be the
+          relative path like ".github/workflows/ci.yml", extracted from the
+          workflow_path field in the run metadata
+        • The primary exit code from exit_codes_found
+        • The runner OS label from the failed job's labels list
+        • The most informative 2000-char excerpt from the combined log
+          (prioritise the section around the ##[error] or traceback)
+        • All ##[error] annotation strings
+
+    STEP 6 — Emit the JSON output
+      Use null for any field where the value is genuinely unavailable.
+      Never omit a field entirely; always include every key.
+
+  expected_output: >
+    A JSON object written to outputs/01_failure_context.json.
+    Every key below is required; use null if a value is unavailable:
+
+    {
+      "workflow_run_id":        <integer run ID>,
+      "workflow_name":          <workflow name string>,
+      "workflow_file":          <relative path e.g. ".github/workflows/ci.yml">,
+      "failed_job":             <name of the failed job>,
+      "failed_step":            <name of the failed step within that job>,
+      "error_type":             <coarse category: PROCESS_FAILURE | YAML_SYNTAX_ERROR
+                                 | DEPENDENCY_FAILURE | AUTH_FAILURE | TIMEOUT | OTHER>,
+      "raw_error":              <the raw error message text>,
+      "stack_trace":            <full stack trace string or null>,
+      "exit_code":              <integer exit code or null>,
+      "runner_os":              <runner label e.g. "ubuntu-22.04">,
+      "triggered_by":           <event: "push" | "pull_request" | "schedule"
+                                 | "workflow_dispatch" | other>,
+      "branch":                 <branch name>,
+      "commit_sha":             <40-char SHA>,
+      "actor":                  <GitHub username that triggered the run>,
+      "html_url":               <HTTPS URL to the run on github.com>,
+      "log_excerpt":            <up to 2000 chars of the most relevant log section>,
+      "ga_error_annotations":   [<list of ##[error] annotation strings>],
+      "total_failed_jobs":      <integer count of failed jobs>,
+      "repo":                   "{repo}"
+    }
+
+  agent: pipeline_failure_detection_agent
+
+
+# -----------------------------------------------------------------------------
+# Task 2 — Analyse Logs and Produce Root Cause Analysis
+# Agent:  log_analysis_agent
+# Output: outputs/02_root_cause_analysis.json
+# Context: detect_pipeline_failure_task
+# -----------------------------------------------------------------------------
+analyze_logs_task:
+  description: >
+    Using the failure context produced by the detection task, perform deep
+    root cause analysis on the CI/CD logs for repository {repo} run {run_id}.
+
+    STEP 1 — Read failure context
+      From the detect_pipeline_failure_task output, extract:
+        log_excerpt, ga_error_annotations, raw_error, stack_trace,
+        failed_job, failed_step, runner_os, workflow_file.
+
+    STEP 2 — Parse failure patterns
+      Call parse_ci_logs on the log_excerpt. Set failure_context = raw_error.
+      Record primary_failure_category, all_detected_issues, error_lines,
+      exit_codes_found from the tool response.
+
+    STEP 3 — Extract stack traces
+      Call extract_stack_trace on the log_excerpt.
+      Record has_python_trace, has_js_trace, stack_traces list.
+
+    STEP 4 — Classify into exactly ONE primary category
+      Choose from this exhaustive list:
+        YAML_SYNTAX_ERROR       – Invalid YAML in the workflow file itself
+        MISSING_SECRET          – A required GitHub Secret was not configured
+        DEPENDENCY_FAILURE      – A pip/npm/apt package could not be found or installed
+        INVALID_ACTION          – An action version does not exist or was removed
+        DEPRECATED_SYNTAX       – set-output / set-env / add-path command used
+        VERSION_INCOMPATIBILITY – Tool, runtime, or runner version mismatch
+        PERMISSION_DENIED       – Insufficient filesystem or GitHub API permissions
+        CLOUD_AUTH_FAILURE      – AWS / GCP / Azure authentication failure
+        DOCKER_BUILD_FAILURE    – Docker build, pull, tag, or push failure
+        UNIT_TEST_FAILURE       – Test suite reported one or more failures
+        MISSING_RUNTIME         – Required language runtime is not installed
+        NETWORK_FAILURE         – Timeout, DNS failure, or connectivity issue
+        CACHE_FAILURE           – GitHub Actions cache restore or save failed
+        ENVIRONMENT_MISMATCH    – Required environment variable is missing or wrong
+        UNKNOWN                 – Cannot classify with reasonable confidence
+
+    STEP 5 — Root cause statement
+      Write 1–2 plain-English sentences. Be specific: name the exact package,
+      secret name, action version, command, or environment variable that failed.
+      Example: "pytest is not installed in the test job because it is missing
+      from requirements.txt and there is no explicit pip install pytest step."
+
+    STEP 6 — Contributing factors
+      List every secondary issue that made the primary failure worse or harder
+      to diagnose (e.g. "No explicit dependency pinning in requirements.txt",
+      "No retry logic on the failing step").
+
+    STEP 7 — Remediation hints
+      Provide at least 2 and at most 5 concrete, actionable fix suggestions.
+      Each hint must be an imperative sentence that the fix generator can
+      directly act on (e.g. "Add 'pip install pytest' to the Install step" or
+      "Upgrade actions/checkout from @v2 to @v4").
+      These hints appear verbatim in the approval gate UI.
+
+    STEP 8 — Set confidence_score
+      1.0 = pattern match is unambiguous (exact error string matched)
+      0.8 = high confidence but pattern partially matched
+      0.6 = reasonable inference from context
+      Below 0.6 = set primary_failure_category to UNKNOWN
+
+  expected_output: >
+    A JSON object written to outputs/02_root_cause_analysis.json.
+    approval.py reads primary_failure_category, root_cause, failing_command,
+    and remediation_hints directly from this file to populate the approval UI:
+
+    {
+      "primary_failure_category":    <one of the 15 categories above>,
+      "root_cause":                  <1–2 sentence plain-English root cause>,
+      "failing_command":             <the exact log line that caused failure>,
+      "exception_message":           <exception/error text or null>,
+      "stack_trace_summary":         <first 500 chars of primary traceback or null>,
+      "contributing_factors":        [<list of strings>],
+      "affected_files":              [<list of file paths mentioned in errors>],
+      "is_configuration_issue":      <boolean — true if fix is in YAML/config>,
+      "remediation_hints":           [<2–5 actionable imperative sentences>],
+      "confidence_score":            <float 0.0–1.0>,
+      "failure_category_reasoning":  <1–2 sentences explaining category choice>,
+      "all_detected_issues":         [<{category, message} objects from parse_ci_logs>]
+    }
+
+  agent: log_analysis_agent
+
+
+# -----------------------------------------------------------------------------
+# Task 3 — Analyse Workflow YAML
+# Agent:  workflow_analyzer_agent
+# Output: outputs/03_workflow_analysis.json
+# Context: detect_pipeline_failure_task + analyze_logs_task
+# -----------------------------------------------------------------------------
+analyze_workflow_task:
+  description: >
+    Fetch and analyse the GitHub Actions workflow files in repository {repo}
+    and correlate every structural issue with the failure from run {run_id}.
+
+    STEP 1 — Fetch the failing workflow file
+      Read workflow_file from the detection task output.
+      Call fetch_workflow_file with repo={repo} and workflow_file=that path.
+      If the file is not found, call list_workflow_files to enumerate all
+      .github/workflows/*.yml files and fetch the most likely candidate.
+      Store the full YAML content in workflow_content.
+
+    STEP 2 — Parse the YAML
+      Call parse_yaml on the workflow content.
+      Note the top-level keys, job names, trigger events.
+
+    STEP 3 — Detect deprecated actions and commands
+      Call detect_deprecated_actions on the workflow content.
+      Record every deprecated_action and deprecated_command finding with
+      line numbers.
+
+    STEP 4 — Validate schema
+      Call validate_workflow_schema on the workflow content.
+      Record all schema errors (missing 'on', missing 'runs-on', invalid step
+      structure, invalid trigger events, missing needs dependencies).
+      Record all warnings (missing timeout-minutes).
+
+    STEP 5 — Validate expressions
+      Call validate_expressions on the workflow content.
+      Record any ${{ }} expressions with invalid context references or
+      unbalanced parentheses/quotes.
+
+    STEP 6 — Check permissions
+      Call check_workflow_permissions on the workflow content.
+      Flag: write-all, missing top-level permissions block, missing
+      id-token:write for OIDC jobs, missing pull-requests:write for PR-creating jobs.
+
+    STEP 7 — Validate runner labels
+      Call validate_runner_labels on the workflow content.
+      Flag any removed runner labels (ubuntu-18.04, windows-2016, etc.)
+      with suggested replacements.
+
+    STEP 8 — Validate matrix configuration
+      Call validate_matrix_config on the workflow content.
+      Flag matrices with >256 combinations, missing fail-fast settings,
+      or invalid include/exclude syntax.
+
+    STEP 9 — Correlate with failure category
+      Map the primary_failure_category from the RCA task to specific YAML
+      sections:
+        DEPENDENCY_FAILURE      → check install steps for missing packages
+        CLOUD_AUTH_FAILURE      → check auth action version + id-token permission
+        DEPRECATED_SYNTAX       → enumerate all deprecated command instances
+        VERSION_INCOMPATIBILITY → check runner label and setup-* action versions
+        MISSING_RUNTIME         → check for missing setup-python/node/java steps
+        DOCKER_BUILD_FAILURE    → check for missing docker/login-action step
+
+    STEP 10 — Write remediation_strategy
+      Write a concise paragraph (3–5 sentences) describing the overall fix
+      approach the fix_generator_agent should take. Reference specific line
+      numbers, job names, and tool names where possible.
+
+  expected_output: >
+    A JSON object written to outputs/03_workflow_analysis.json.
+    The workflow_content field is consumed directly by fix_generator_agent:
+
+    {
+      "workflow_file":       <relative path to the analysed workflow>,
+      "workflow_content":    <full original YAML string — REQUIRED for fix generator>,
+      "issues": [
+        {
+          "line_number":    <integer or null>,
+          "severity":       "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO",
+          "issue_type":     <"deprecated_action" | "invalid_runner" |
+                             "missing_permission" | "deprecated_command" |
+                             "missing_dependency_step" | "expression_error" |
+                             "matrix_error" | "missing_timeout" | "schema_error">,
+          "description":    <plain-English description of the issue>,
+          "current_value":  <the problematic YAML value or snippet>,
+          "recommended_fix":<the replacement value or fix description>
+        }
+      ],
+      "deprecated_actions": [
+        {"line": <int>, "current": <"action@version">, "replacement": <"action@new">,
+         "reason": <string>}
+      ],
+      "deprecated_commands": [
+        {"line": <int>, "current": <command string>, "description": <string>}
+      ],
+      "missing_permissions":  [{"job": <string>, "description": <string>,
+                                "recommendation": <string>}],
+      "invalid_expressions":  [{"line": <int>, "expression": <string>,
+                                "issue": <string>}],
+      "invalid_runners":      [{"job": <string>, "runner": <string>,
+                                "suggestions": [<strings>]}],
+      "matrix_issues":        [{"job": <string>, "severity": <string>,
+                                "message": <string>}],
+      "total_issues":         <integer>,
+      "critical_issue_count": <integer>,
+      "remediation_strategy": <3–5 sentence paragraph for the fix agent>,
+      "overall_severity":     "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
+    }
+
+  agent: workflow_analyzer_agent
+
+
+# -----------------------------------------------------------------------------
+# Task 4 — Generate Fix
+# Agent:  fix_generator_agent
+# Output: outputs/04_generated_fix.json
+# Context: analyze_logs_task + analyze_workflow_task
+#
+# ⚠️  crew.py appends _FIX_APPROVAL_INSTRUCTION at runtime.
+#     That block instructs the agent to call request_human_approval.
+#     Do NOT add approval instructions here.
+# -----------------------------------------------------------------------------
+generate_fix_task:
+  description: >
+    Generate a complete, production-safe fixed version of the failing GitHub
+    Actions workflow for repository {repo} run {run_id}.
+
+    STEP 1 — Load the original YAML
+      Read workflow_content from the analyze_workflow_task output.
+      If unavailable, call fetch_workflow_file with the workflow_file path
+      from the detect_pipeline_failure_task output.
+
+    STEP 2 — Detect deprecated items (fresh pass)
+      Call detect_deprecated_actions on the original YAML.
+      This gives a definitive, complete list of all deprecated actions
+      and commands with their line numbers.
+
+    STEP 3 — Apply automated fixes
+      Call apply_yaml_fixes on the original YAML.
+      This tool automatically upgrades all deprecated action versions and
+      replaces set-output / set-env / add-path commands.
+      Record every fix in applied_fixes.
+
+    STEP 4 — Apply additional manual fixes based on RCA and workflow analysis
+      Read primary_failure_category from the RCA task.
+      Read the issues list from the workflow analysis task.
+      For each issue NOT already handled by apply_yaml_fixes:
+
+      DEPENDENCY_FAILURE:
+        → Add "pip install pytest" (or the missing package) to the install step
+        → If no requirements.txt install step exists, add one with pip install -r requirements.txt pytest
+        → For Node.js: change "npm install" to "npm ci" for reproducibility
+
+      CLOUD_AUTH_FAILURE (AWS):
+        → If aws-actions/configure-aws-credentials is below @v4, already fixed in step 3
+        → If no id-token: write permission, add to job permissions block
+        → If credentials are static keys but OIDC is preferred, add to warnings
+
+      DOCKER_BUILD_FAILURE:
+        → If no docker/login-action step precedes docker push, add one:
+          - name: Log in to Docker Hub
+            uses: docker/login-action@v3
+            with:
+              username: ${{ secrets.DOCKERHUB_USERNAME }}
+              password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      MISSING_RUNTIME:
+        → Add the appropriate setup step as the first step after checkout:
+          Python  → actions/setup-python@v5 with python-version
+          Node.js → actions/setup-node@v4 with node-version
+          Java    → actions/setup-java@v4 with java-version + distribution
+          Go      → actions/setup-go@v5 with go-version
+
+      PERMISSION_DENIED (GITHUB_TOKEN):
+        → Add permissions block to the job with minimal required scopes:
+          permissions:
+            contents: read
+
+      CACHE_FAILURE:
+        → Fix the hashFiles() path expression; ensure it matches actual file location
+
+      INVALID_RUNNERS:
+        → Replace ubuntu-18.04/ubuntu-16.04 → ubuntu-22.04
+        → Replace windows-2016 → windows-2022
+
+      MISSING_TIMEOUT:
+        → Add timeout-minutes: 30 to any job lacking it
+
+      MISSING TOP-LEVEL PERMISSIONS:
+        → Add "permissions: read-all" at workflow level if no permissions block exists
+
+    STEP 5 — Build changes_made list
+      For every change (from steps 3 and 4), create an entry:
+        change_type:  action_upgrade | deprecated_command | permission |
+                      runner_fix | dependency_add | docker_auth |
+                      cache_fix | timeout_add | runtime_add | other
+        location:     YAML path (e.g. "jobs.build.steps[0].uses")
+        original:     the original value or snippet (≤ 100 chars)
+        fixed:        the replacement value or snippet (≤ 100 chars)
+        reason:       plain-English reason (this appears in the approval UI)
+        line_number:  integer or null
+
+    STEP 6 — Format the fixed YAML
+      Call format_yaml on the fully-fixed YAML to normalise indentation.
+
+    STEP 7 — Generate unified diff
+      Call generate_yaml_diff with:
+        original_yaml = the original workflow YAML
+        fixed_yaml    = the formatted fixed YAML
+        filename      = the workflow_file path
+      Record the diff string.
+
+    STEP 8 — Set fix_confidence_score
+      0.95+ : all issues definitively fixed, no warnings
+      0.80–0.94 : most issues fixed, 1–2 items in warnings
+      Below 0.80 : add affected items to warnings list
+
+    STEP 9 — Compile warnings
+      List any issues that could not be fixed automatically:
+        • Missing secret VALUES (cannot be added to YAML)
+        • Application code bugs causing test failures
+        • Cloud provider OIDC configuration outside the repo
+        • External service connectivity issues
+
+    The approval gate instructions appended to this task description below
+    will instruct you to call request_human_approval with all of the above data.
+    Follow those instructions precisely before completing this task.
+
+  expected_output: >
+    A JSON object written to outputs/04_generated_fix.json.
+    These exact keys are consumed by approval.py, validate_fix_task, and
+    integrate_github_task — every key is required:
+
+    {
+      "original_yaml":    <full original YAML string>,
+      "fixed_yaml":       <full proposed fixed YAML string>,
+      "unified_diff":     <unified diff string in --- a/ +++ b/ format>,
+
+      "changes_made": [
+        {
+          "change_type":  <type string from step 5>,
+          "location":     <YAML path string>,
+          "original":     <original value or snippet>,
+          "fixed":        <replacement value or snippet>,
+          "reason":       <plain-English reason — shown in approval UI>,
+          "line_number":  <integer or null>
+        }
+      ],
+
+      "applied_fixes": [
+        {
+          "type":   <fix type string>,
+          "from":   <original value>,
+          "to":     <replacement value>,
+          "reason": <string>
+        }
+      ],
+
+      "remediation_explanation": <Markdown string with ## sections per change>,
+      "fix_confidence_score":    <float 0.0–1.0>,
+      "warnings":                [<strings: issues requiring manual intervention>],
+
+      "approval_decision": <"approved" | "rejected" | "edit" | "skip">,
+      "approved_yaml":     <the YAML confirmed by the operator — may differ from
+                            fixed_yaml when operator used Edit mode>
+    }
+
+  agent: fix_generator_agent
+
+
+# -----------------------------------------------------------------------------
+# Task 5 — Detect Prerequisites
+# Agent:  prerequisite_detection_agent
+# Output: outputs/05_prerequisites_guide.md
+# Context: analyze_workflow_task + analyze_logs_task
+# -----------------------------------------------------------------------------
+detect_prerequisites_task:
+  description: >
+    Scan all GitHub Actions workflow YAML files in repository {repo} and
+    generate a complete prerequisite setup guide for the pipeline to pass.
+
+    STEP 1 — List all workflow files
+      Call list_workflow_files. If the repo is not cloned locally, call
+      fetch_workflow_file for each path returned.
+
+    STEP 2 — Parse each workflow
+      Call parse_yaml on every workflow file content.
+
+    STEP 3 — Extract GitHub Secrets
+      Find every ${{ secrets.XXX }} reference across all workflow files.
+      Classify each secret:
+        CLOUD      – AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, GCP_SA_KEY,
+                     AZURE_CREDENTIALS, etc.
+        REGISTRY   – DOCKERHUB_TOKEN, DOCKERHUB_USERNAME, GHCR_PAT, etc.
+        DEPLOYMENT – HEROKU_API_KEY, VERCEL_TOKEN, RAILWAY_TOKEN, etc.
+        INFRA      – TF_API_TOKEN, VAULT_TOKEN, KUBE_CONFIG, etc.
+        APP        – Custom application secrets (DATABASE_URL, JWT_SECRET, etc.)
+
+    STEP 4 — Extract runtime versions
+      Find python-version, node-version, java-version, go-version, ruby-version
+      values from setup-* action with: blocks.
+
+    STEP 5 — Identify cloud provider patterns
+      AWS  → look for aws-actions/, aws s3, aws ecr, aws ecs, aws lambda
+      GCP  → look for google-github-actions/, gcloud, gcr.io
+      Azure → look for azure/login, az cli, ACR, AKS, Functions
+
+    STEP 6 — Identify Docker requirements
+      Look for docker build, docker push, docker-compose, GHCR pushes, ECR pushes.
+      Note the registry URL and credential secret names.
+
+    STEP 7 — Identify repository settings
+      Look for environment: fields → list each environment name
+      Look for deployment triggers → note protection rule implications
+      Look for CODEOWNERS usage
+
+    STEP 8 — Compose the Markdown guide
+      Write a complete, copy-paste-ready guide that an engineer with no
+      prior knowledge of this repository can follow from scratch.
+
+  expected_output: >
+    A Markdown document written to outputs/05_prerequisites_guide.md.
+    Must contain all of the following sections with real content
+    (omit sections only if genuinely not applicable):
+
+    # Prerequisites Guide — {repo}
+
+    ## Required GitHub Secrets
+
+    | Secret Name | Classification | Purpose | Example Format | Required |
+    |-------------|---------------|---------|----------------|----------|
+    | SECRET_NAME | CLOUD/REGISTRY/etc | Description | `format` | Yes/No |
+
+    ## Runtime Requirements
+
+    - **Python X.Y** — required by `actions/setup-python` in `<workflow>`
+    - **Node.js X.Y** — required by `actions/setup-node` in `<workflow>`
+    (include only runtimes actually used; skip section if none)
+
+    ## Cloud Provider Setup
+
+    ### AWS (if applicable)
+    Step-by-step: IAM user/role, policy JSON, OIDC provider config, region.
+    Include exact AWS CLI commands and JSON policy snippets.
+
+    ### GCP (if applicable)
+    Service account creation, role bindings, Workload Identity Federation setup.
+
+    ### Azure (if applicable)
+    Service principal creation, role assignments, federated identity credentials.
+
+    ## Docker & Registry Configuration
+
+    Steps to configure Docker Hub / GHCR / ECR credentials as GitHub Secrets.
+    Include exact docker login commands and token generation instructions.
+
+    ## External Services
+
+    Any databases, message queues, or third-party APIs the workflow connects to.
+    Include connection string formats and required firewall/IP allowlist entries.
+
+    ## Repository Settings
+
+    - **Environments to create:** Settings → Environments → New environment
+      - `<env name>`: protection rules, required reviewers
+    - **Branch protection rules:** Settings → Branches → Add rule
+    - **CODEOWNERS:** add `.github/CODEOWNERS` with reviewers for workflow changes
+
+    ## Quick Start Checklist
+
+    1. [ ] Create all GitHub Secrets listed in the table above
+    2. [ ] Configure cloud provider credentials (follow the relevant section above)
+    3. [ ] Verify runtime versions are available (check package manager)
+    4. [ ] Create required GitHub Environments with protection rules
+    5. [ ] Add CODEOWNERS entry for .github/workflows/
+    6. [ ] Re-trigger the failed workflow run via GitHub UI or `gh workflow run`
+
+  agent: prerequisite_detection_agent
+
+
+# -----------------------------------------------------------------------------
+# Task 6 — Validate Fix
+# Agent:  validation_agent
+# Output: outputs/06_validation_report.json
+# Context: generate_fix_task + analyze_workflow_task
+# -----------------------------------------------------------------------------
+validate_fix_task:
+  description: >
+    IMPORTANT: Read approved_yaml from the generate_fix_task output context.
+    Do NOT retype or reconstruct the YAML — use the exact string from context.
+    Pass that string directly to each validation tool.
+    Validate the operator-approved fixed workflow YAML for repository {repo}
+    across all quality and security dimensions.
+
+    STEP 0 — Check approval decision
+      Read approval_decision from generate_fix_task output.
+      If approval_decision is "rejected":
+        Return immediately with is_valid=false, confidence_score=0.0,
+        overall_recommendation="REJECT",
+        recommendation_reason="Operator rejected the fix at the approval gate."
+        Skip all remaining steps.
+
+      Read approved_yaml from generate_fix_task output.
+      This is the YAML to validate (may differ from fixed_yaml if operator edited).
+
+    STEP 1 — YAML Syntax Validation
+      Call validate_yaml_syntax on approved_yaml with strict=true.
+      Record all errors (with line/column) and warnings.
+
+    STEP 2 — Schema Validation
+      Call validate_workflow_schema on approved_yaml.
+      Check: top-level keys (name, on, jobs), job structure (runs-on, steps,
+      timeout-minutes, needs, if), step structure (uses|run, with, env, id, name).
+      Record all errors and warnings.
+
+    STEP 3 — Expression Validation
+      Call validate_expressions on approved_yaml.
+      Flag any ${{ }} expressions with:
+        • Unknown context references (not in: github, env, job, steps, runner,
+          secrets, strategy, matrix, needs, inputs, vars)
+        • Unbalanced parentheses or single quotes
+        • References to steps that don't exist (steps.STEP_ID)
+
+    STEP 4 — Runner Validation
+      Call validate_runner_labels on approved_yaml.
+      Confirm all runs-on values are valid GitHub-hosted labels.
+      Flag any remaining removed runners (ubuntu-18.04, windows-2016, etc.).
+
+    STEP 5 — Matrix Validation
+      Call validate_matrix_config on approved_yaml.
+      Flag: matrix combinations > 256, invalid include/exclude syntax,
+      missing fail-fast recommendation.
+
+    STEP 6 — Permissions Validation
+      Call check_workflow_permissions on approved_yaml.
+      Flag: write-all permissions, missing id-token:write for OIDC steps,
+      missing pull-requests:write for PR-creating steps.
+
+    STEP 7 — Security Scan (call ALL four security tools)
+      Call scan_hardcoded_secrets     → AWS keys, PATs, passwords, PEM keys,
+                                         DB URLs, Slack webhooks, echoed secrets
+      Call check_script_injection     → user-controlled contexts in run: scripts
+                                         (PR title/body, issue title, head_ref)
+      Call validate_token_handling    → GITHUB_TOKEN scope and workflow_run
+                                         privilege escalation
+      Call generate_security_report   → combined report with overall_risk_level
+
+    STEP 8 — Logic Validation
+      Verify manually from the YAML:
+        • Job needs chains form a DAG (no circular dependencies)
+        • All jobs referenced in needs: exist
+        • Environment names reference documented environments
+        • No step uses an output from a step that runs after it
+
+    STEP 9 — Calculate confidence_score
+      Start at 1.0 and subtract:
+        0.40 per CRITICAL security finding
+        0.20 per schema or syntax error
+        0.10 per HIGH security finding
+        0.05 per warning, permission issue, or matrix recommendation
+      Floor at 0.0.
+
+    STEP 10 — Set overall_recommendation
+      APPROVE          → confidence_score ≥ 0.85 AND no CRITICAL security findings
+      REVIEW_REQUIRED  → 0.60 ≤ score < 0.85 OR any HIGH security finding
+      REJECT           → score < 0.60 OR any CRITICAL security finding
+
+  expected_output: >
+    A JSON object written to outputs/06_validation_report.json.
+    approval.py reads security_findings.findings and
+    security_findings.vulnerabilities to populate the approval UI security panel:
+
+    {
+      "is_valid":         <boolean>,
+      "confidence_score": <float 0.0–1.0>,
+
+      "yaml_validation": {
+        "status":   "PASS" | "FAIL",
+        "errors":   [{"line": <int>, "column": <int>, "message": <string>,
+                      "rule": <string or null>}],
+        "warnings": [{"line": <int>, "message": <string>}]
+      },
+
+      "schema_validation": {
+        "status": "PASS" | "FAIL",
+        "errors": [{"field": <string>, "message": <string>, "severity": <string>}]
+      },
+
+      "expression_validation": {
+        "status": "PASS" | "FAIL",
+        "errors": [{"line": <int>, "expression": <string>, "issue": <string>}]
+      },
+
+      "action_validation": {
+        "status": "PASS" | "FAIL",
+        "errors": [{"line": <int>, "action": <string>, "issue": <string>}]
+      },
+
+      "security_findings": {
+        "overall_risk_level": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW",
+        "findings": [
+          {"secret_type": <string>, "line": <int>, "severity": <string>,
+           "masked_content": <string>, "remediation": <string>}
+        ],
+        "vulnerabilities": [
+          {"source": <string>, "line": <int>, "severity": <string>,
+           "description": <string>, "remediation": <string>}
+        ]
+      },
+
+      "logic_validation": {
+        "status": "PASS" | "FAIL",
+        "errors": [{"message": <string>}]
+      },
+
+      "permission_findings": [
+        {"scope": <string>, "severity": <string>, "message": <string>,
+         "recommendation": <string>}
+      ],
+
+      "overall_recommendation": "APPROVE" | "REVIEW_REQUIRED" | "REJECT",
+      "recommendation_reason":  <plain-English explanation of the recommendation>
+    }
+
+  agent: validation_agent
+
+
+# -----------------------------------------------------------------------------
+# Task 7 — GitHub Integration (branch + commit + push + PR)
+# Agent:  github_integration_agent
+# Output: outputs/07_github_integration.json
+# Context: generate_fix_task + validate_fix_task
+#
+# ⚠️  crew.py appends _PR_APPROVAL_INSTRUCTION at runtime.
+#     That block instructs the agent to call request_human_approval before
+#     pushing the branch and creating the PR.
+#     Do NOT add PR approval instructions here.
+# -----------------------------------------------------------------------------
+integrate_github_task:
+  description: >
+    Perform all Git and GitHub API operations to deliver the approved fix as
+    a pull request for repository {repo} run {run_id}.
+
+    STEP 0 — Check preconditions
+      Read approval_decision from generate_fix_task output.
+      If approval_decision is "rejected":
+        Return status="ABORTED",
+        error_message="Fix rejected by operator at approval gate."
+        Stop — do NOT proceed.
+
+      Read overall_recommendation from validate_fix_task output.
+      If overall_recommendation is "REJECT":
+        Return status="ABORTED",
+        error_message="Validation rejected the fix (confidence too low or critical security finding)."
+        Stop — do NOT proceed.
+
+      If overall_recommendation == "REVIEW_REQUIRED":
+        Continue to the approval gate.
+        Call request_human_approval before any push or PR creation.
+        If NON_INTERACTIVE=1, treat approval as automatically granted.
+
+      Read approved_yaml from generate_fix_task output. This is the YAML to commit.
+
+    STEP 1 — Confirm repository details
+      Call fetch_workflow_run with repo={repo} and run_id={run_id}.
+      Identify the default branch (main or master) from the branch field.
+
+    STEP 2 — Clone the repository
+      Call clone_repository with repo={repo}.
+      Record local_path from the response.
+
+    STEP 3 — Create the remediation branch
+      Generate the branch name:
+        fix/ci-remediation-{run_id}-YYYYMMDD-HHmmss   (use current UTC time)
+      Call create_git_branch with:
+        repo_path   = local_path
+        branch_name = the generated branch name
+        base_branch = the default branch
+
+    STEP 4 — Write the fixed workflow file
+      Call list_workflow_files to verify the workflow file path.
+      Call write_workflow_file with:
+        repo_path     = local_path
+        workflow_file = workflow_file path from detection task
+        content       = approved_yaml
+
+    STEP 5 — Compose commit message
+      Use this template exactly:
+        fix(ci): automated remediation for workflow run #{run_id}
+
+        Changes applied by DevOps Remediation System:
+        <one bullet per change in changes_made from generate_fix_task>
+
+        Resolves: run #{run_id}
+        Confidence: <fix_confidence_score>%
+        Validation: <overall_recommendation>
+
+    STEP 6 — Commit the changes
+      Call commit_changes with:
+        repo_path      = local_path
+        file_paths     = workflow_file path
+        commit_message = the composed message
+
+    The final approval gate instructions appended to this task description
+    will instruct you to call request_human_approval here, before pushing.
+    Follow those instructions exactly — only push if "proceed" is true.
+
+    STEP 7 — Push the branch
+      Call push_branch with repo_path=local_path and branch_name=branch_name.
+
+    STEP 8 — Compose the PR description
+      Build a Markdown body containing:
+        ## Problem Summary         — what failed in run #{run_id}
+        ## Root Cause Analysis     — category, root_cause, failing_command
+        ## Changes Made            — before/after table for every change
+        ## Validation Results      — confidence_score, overall_recommendation
+        ## Prerequisites Required  — summary from prerequisites guide
+        ## How to Test             — steps to verify the fix works
+
+    STEP 9 — Create the pull request
+      Call create_pull_request with:
+        repo        = {repo}
+        title       = "🔧 CI Fix: <brief description> – Run #{run_id}"
+        body        = the composed PR body
+        head_branch = the remediation branch name
+        base_branch = the default branch
+        labels      = "automated-fix,ci-cd,devops-remediation"
+
+  expected_output: >
+    A JSON object written to outputs/07_github_integration.json:
+
+    On SUCCESS:
+    {
+      "branch_name":         <remediation branch name string>,
+      "commit_sha":          <full 40-char commit SHA>,
+      "pull_request_number": <integer PR number>,
+      "pull_request_url":    <full HTTPS PR URL>,
+      "pull_request_title":  <PR title string>,
+      "files_changed":       [<list of modified file paths>],
+      "commit_message":      <full commit message string>,
+      "status":              "SUCCESS",
+      "error_message":       null,
+      "workflow_file":       <path to the modified workflow file>,
+      "approved_yaml_used":  true
+    }
+
+    On ABORTED (operator rejected or validation failed):
+    {
+      "status":              "ABORTED",
+      "error_message":       <reason string>,
+      "branch_name":         null,
+      "commit_sha":          null,
+      "pull_request_number": null,
+      "pull_request_url":    null,
+      "files_changed":       [],
+      "approved_yaml_used":  false
+    }
+
+    On PARTIAL (push succeeded but PR creation failed):
+    {
+      "status":              "PARTIAL",
+      "branch_name":         <branch name>,
+      "commit_sha":          <SHA>,
+      "pull_request_number": null,
+      "pull_request_url":    null,
+      "error_message":       <PR creation error>,
+      "approved_yaml_used":  true
+    }
+
+  agent: github_integration_agent
+
+
+# -----------------------------------------------------------------------------
+# Task 8 — Orchestrate and Generate Final Report
+# Agent:  orchestrator_agent
+# Output: outputs/08_final_remediation_report.md
+# Context: ALL prior 7 task outputs
+# -----------------------------------------------------------------------------
+orchestrate_remediation_task:
+  description: >
+    Collect all outputs from the seven specialist agents and generate the final
+    comprehensive Markdown remediation report for repository {repo} run {run_id}.
+
+    STEP 1 — Gather all agent outputs
+      Read these files from context (or task outputs):
+        01_failure_context.json      → workflow_run_id, workflow_file, failed_job,
+                                       failed_step, raw_error, branch, commit_sha,
+                                       triggered_by, actor, html_url, log_excerpt
+        02_root_cause_analysis.json  → primary_failure_category, root_cause,
+                                       failing_command, contributing_factors,
+                                       remediation_hints, confidence_score,
+                                       is_configuration_issue
+        03_workflow_analysis.json    → issues list, deprecated_actions,
+                                       deprecated_commands, total_issues,
+                                       overall_severity, remediation_strategy
+        04_generated_fix.json        → changes_made, unified_diff, warnings,
+                                       fix_confidence_score, approval_decision,
+                                       approved_yaml
+        05_prerequisites_guide.md    → full prerequisites Markdown content
+        06_validation_report.json    → is_valid, confidence_score,
+                                       overall_recommendation, security_findings,
+                                       per-check statuses
+        07_github_integration.json   → status, branch_name, commit_sha,
+                                       pull_request_url, pull_request_number
+
+    STEP 2 — Determine overall outcome
+      RESOLVED               – approval_decision approved/skip, validation APPROVE,
+                               PR created (status=SUCCESS)
+      RESOLVED_NO_PR         – approval approved/skip, validation APPROVE,
+                               no PR requested (dry run or --create-pr not set)
+      PARTIALLY_RESOLVED     – approval approved, but warnings list non-empty
+                               or overall_recommendation=REVIEW_REQUIRED
+      REJECTED_BY_OPERATOR   – approval_decision = "rejected"
+      REQUIRES_MANUAL_ACTION – overall_recommendation = REJECT or
+                               confidence_score < 0.60
+
+    STEP 3 — Build the report
+      Render every section listed in expected_output below.
+      For each change in changes_made: show before/after YAML in fenced blocks.
+      Render the full unified_diff in a ```diff fenced block.
+      Render the confidence_score as a percentage bar:
+        e.g. 95% → [██████████████████░░] 95%
+      Use ✅ for passing checks, ❌ for failing checks in tables.
+      If any section's data is unavailable, write:
+        ⚠️ **Data Unavailable** — <agent name> did not produce this output.
+
+    STEP 4 — Quality check
+      The report must be:
+        • Complete (no empty sections except genuinely N/A ones)
+        • Professional (suitable for sharing with engineering leadership)
+        • Self-contained (no post-processing required)
+        • Accurate (numbers and values match the JSON outputs)
+
+  expected_output: >
+    A Markdown document written to outputs/08_final_remediation_report.md
+    with this exact structure and section headings:
+
+    ---
+    # DevOps Remediation Report
+    **Repository:** {repo}
+    **Run ID:** #{run_id}
+    **Branch:** <branch from detection>
+    **Commit:** <short SHA from detection>
+    **Triggered by:** <event> by <actor>
+    **Generated:** <UTC timestamp>
+    **Outcome:** <RESOLVED | RESOLVED_NO_PR | PARTIALLY_RESOLVED |
+                  REJECTED_BY_OPERATOR | REQUIRES_MANUAL_ACTION>
+    ---
+
+    ## Executive Summary
+    <One concise paragraph: what failed, what was changed, what the operator
+    approved, and what action (if any) is still required.>
+
+    **Run URL:** <html_url>
+    **Pull Request:** <URL or "Not created — dry run / operator rejected">
+
+    ---
+
+    ## Root Cause Analysis
+    | Field | Value |
+    |-------|-------|
+    | Failure Category | `<primary_failure_category>` |
+    | Root Cause | <root_cause> |
+    | Configuration Issue | <Yes / No> |
+    | RCA Confidence | <confidence_score × 100>% |
+
+    **Failing Command / Log Excerpt:**
+    ```
+    <failing_command>
+    ```
+
+    **Contributing Factors:**
+    - <factor 1>
+    - <factor 2>
+
+    **Remediation Hints Applied:**
+    - <hint 1>
+    - <hint 2>
+
+    ---
+
+    ## Workflow Issues Found
+    | # | Issue Type | Severity | Line | Description | Fixed? |
+    |---|-----------|----------|------|-------------|--------|
+    | 1 | <type> | <sev> | <line> | <description> | ✅ / ❌ |
+
+    **Overall Workflow Severity:** <overall_severity>
+    **Total Issues Found:** <total_issues>
+    **Auto-Fixed:** <count>   **Requires Manual Action:** <count>
+
+    ---
+
+    ## Changes Applied
+    <For each entry in changes_made:>
+
+    ### Change N: <change_type> — <location>
+    **Before:**
+    ```yaml
+    <original value or snippet>
+    ```
+    **After:**
+    ```yaml
+    <fixed value or snippet>
+    ```
+    **Why:** <reason>
+
+    ---
+
+    ## Unified Diff
+    ```diff
+    <full unified_diff string>
+    ```
+
+    ---
+
+    ## Validation Results
+    | Check | Status | Notes |
+    |-------|--------|-------|
+    | YAML Syntax | ✅ PASS / ❌ FAIL | <error count or "Clean"> |
+    | Schema | ✅ PASS / ❌ FAIL | <error count or "Clean"> |
+    | Expressions | ✅ PASS / ❌ FAIL | <error count or "Clean"> |
+    | Runner Labels | ✅ PASS / ❌ FAIL | <error count or "Clean"> |
+    | Permissions | ✅ PASS / ❌ FAIL | <finding count or "Clean"> |
+    | Security | ✅ PASS / ❌ FAIL | <risk level> |
+    | Logic | ✅ PASS / ❌ FAIL | <error count or "Clean"> |
+
+    **Fix Confidence Score:** [<bar>] <score>%
+    **Recommendation:** <APPROVE | REVIEW_REQUIRED | REJECT>
+    > <recommendation_reason>
+
+    ---
+
+    ## Security Findings
+    **Overall Risk Level:** <CRITICAL | HIGH | MEDIUM | LOW>
+
+    <If findings exist:>
+    | Type | Line | Severity | Remediation |
+    |------|------|----------|-------------|
+
+    <If none:>
+    ✅ No security issues detected.
+
+    ---
+
+    ## Prerequisites Required
+    <Brief summary of the top 3–5 most important prerequisites>
+
+    > 📋 Full prerequisites guide: `outputs/05_prerequisites_guide.md`
+
+    ---
+
+    ## Pull Request Details
+    <If PR was created:>
+    | Field | Value |
+    |-------|-------|
+    | Branch | `<branch_name>` |
+    | Commit | `<short commit_sha>` |
+    | PR Number | #<number> |
+    | PR URL | <url> |
+    | Labels | automated-fix, ci-cd, devops-remediation |
+
+    <If not created:>
+    > Pull request not created (dry run or operator rejected changes).
+    > To create a PR run: `python main.py --repo {repo} --run-id {run_id} --create-pr`
+
+    ---
+
+    ## Prevention Recommendations
+    1. <Concrete best practice to prevent this exact failure category>
+    2. <Workflow-level improvement: timeouts, retries, permissions>
+    3. <Dependency management improvement>
+    4. <Monitoring or alerting recommendation>
+    5. <Governance: action version pinning, dependabot for Actions>
+
+    ---
+
+    ## Remediation Metrics
+    | Metric | Value |
+    |--------|-------|
+    | Issues Detected | <total_issues> |
+    | Issues Auto-Fixed | <count from changes_made> |
+    | Issues Requiring Manual Action | <warnings count> |
+    | Fix Confidence Score | <score>% |
+    | Validation Recommendation | <APPROVE/REVIEW_REQUIRED/REJECT> |
+    | Operator Approval | <approved / rejected / auto-approved> |
+    | Pull Request Created | <Yes — #<number> / No> |
+    | Overall Outcome | <outcome> |
+
+  agent: orchestrator_agent

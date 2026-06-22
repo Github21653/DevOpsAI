@@ -1,0 +1,33 @@
+{
+  "is_valid": true,
+  "confidence_score": 1.0,
+  "yaml_validation": {
+    "status": "PASS",
+    "errors": [],
+    "warnings": []
+  },
+  "schema_validation": {
+    "status": "PASS",
+    "errors": []
+  },
+  "expression_validation": {
+    "status": "PASS",
+    "errors": []
+  },
+  "action_validation": {
+    "status": "PASS",
+    "errors": []
+  },
+  "security_findings": {
+    "overall_risk_level": "LOW",
+    "findings": [],
+    "vulnerabilities": []
+  },
+  "logic_validation": {
+    "status": "PASS",
+    "errors": []
+  },
+  "permission_findings": [],
+  "overall_recommendation": "APPROVE",
+  "recommendation_reason": "The workflow passes all required validation checks with no critical or high‑severity issues and a confidence score of 1.0."
+}

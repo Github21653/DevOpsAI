@@ -1,0 +1,48 @@
+================================================================================
+LOG FILE: 1_test/1_Checkout_code.txt
+================================================================================
+2024-01-15T10:23:01.123Z ##[group]Run actions/checkout@v2
+2024-01-15T10:23:01.456Z Warning: The `actions/checkout@v2` action uses Node.js 12 which is end-of-life.
+2024-01-15T10:23:01.789Z Warning: Please update to actions/checkout@v4 to use Node.js 20.
+2024-01-15T10:23:02.012Z Syncing repository: myorg/myapp
+2024-01-15T10:23:02.345Z Getting Git version info
+2024-01-15T10:23:02.678Z Initializing the repository
+2024-01-15T10:23:03.001Z Deleting the contents of '/home/runner/work/myapp/myapp'
+2024-01-15T10:23:03.234Z Checking out the ref
+2024-01-15T10:23:03.456Z ##[endgroup]
+
+================================================================================
+LOG FILE: 1_test/4_Install_dependencies.txt
+================================================================================
+2024-01-15T10:23:15.001Z ##[group]Run pip install -r requirements.txt
+2024-01-15T10:23:15.234Z Collecting Flask==2.0.1
+2024-01-15T10:23:15.567Z Collecting Jinja2>=3.0
+2024-01-15T10:23:16.890Z Successfully installed Flask-2.0.1 Jinja2-3.1.2
+2024-01-15T10:23:16.123Z ##[endgroup]
+
+================================================================================
+LOG FILE: 1_test/5_Run_linting.txt
+================================================================================
+2024-01-15T10:23:20.001Z ##[group]Run flake8 src/ --count --select=E9,F63,F7,F82
+2024-01-15T10:23:20.234Z /home/runner/work/myapp/myapp/src/app.py:1:1: F401 'os' imported but unused
+2024-01-15T10:23:20.456Z /home/runner/work/myapp/myapp/src/app.py:15:5: E711 comparison to None
+2024-01-15T10:23:20.789Z ##[endgroup]
+
+================================================================================
+LOG FILE: 1_test/6_Run_tests.txt
+================================================================================
+2024-01-15T10:23:25.001Z ##[group]Run pytest tests/ -v
+2024-01-15T10:23:25.234Z /usr/bin/bash: pytest: command not found
+2024-01-15T10:23:25.456Z ##[error]Process completed with exit code 127.
+2024-01-15T10:23:25.789Z ##[endgroup]
+
+================================================================================
+LOG FILE: 1_test/6_Run_tests_retry.txt
+================================================================================
+2024-01-15T10:24:00.001Z ##[group]Run pytest tests/ -v
+2024-01-15T10:24:00.456Z Traceback (most recent call last):
+2024-01-15T10:24:00.789Z   File "/usr/bin/pytest", line 11, in <module>
+2024-01-15T10:24:01.012Z     from pytest import main
+2024-01-15T10:24:01.234Z ModuleNotFoundError: No module named 'pytest'
+2024-01-15T10:24:01.456Z ##[error]Process completed with exit code 1.
+2024-01-15T10:24:01.789Z ##[endgroup]
